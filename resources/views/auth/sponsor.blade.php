@@ -5,10 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Join Us - Verify Sponsor</title>
     @php
-        try {
-            $viteAssets = vite(['resources/css/app.css', 'resources/js/app.js'])->toHtml();
-        } catch (\Throwable $e) {
-            $viteAssets = null;
+        $viteAssets = null;
+        if (file_exists(public_path('build/manifest.json'))) {
+            try {
+                $viteAssets = vite(['resources/css/app.css', 'resources/js/app.js'])->toHtml();
+            } catch (\Throwable $e) {
+                $viteAssets = null;
+            }
         }
     @endphp
 
