@@ -32,7 +32,7 @@ class FrontendAuthController extends Controller
             ]);
         }
 
-        return response()->json(['message' => 'Invalid Referral ID.'], 404);
+        return response()->json(['message' => 'Invalid Sponsor ID.'], 404);
     }
 
     public function showRegister(Request $request)
@@ -47,28 +47,21 @@ class FrontendAuthController extends Controller
         $request->validate([
             'name' => 'required|string|max:255',
             'mobile' => 'required|digits:10|unique:users,mobile',
-            'email' => 'required|email|unique:users,email',
             'password' => 'required|min:8|confirmed',
-            'address' => 'required|string',
-            'state' => 'required|string',
-            'city' => 'required|string',
-            'pincode' => 'required|digits:6',
-            'terms' => 'accepted',
             'sponsor_id' => 'nullable|string', // Can be username or referral_id
         ]);
         $step2 = microtime(true);
         \Illuminate\Support\Facades\Log::info("Reg: Validation took " . ($step2 - $step1) . "s");
 
-        // Auto-generate 5-digit Referral ID
+        // Auto-generate 5-digit Referral ID (used as Sponsor ID)
         $referralId = $this->generateReferralId();
-        $username = $this->generateSponsorId($request->name); // Keep username for legacy
         $step3 = microtime(true);
         \Illuminate\Support\Facades\Log::info("Reg: ID Gen took " . ($step3 - $step2) . "s");
 
         // Determine sponsor: can be either username or referral_id
         $sponsorValue = $request->sponsor_id ?? null;
         $sponsorReferralId = null;
-        
+
         if ($sponsorValue) {
             $sponsor = \App\Models\User::where('referral_id', $sponsorValue)
                 ->orWhere('username', $sponsorValue)
@@ -81,14 +74,13 @@ class FrontendAuthController extends Controller
 
         $user = \App\Models\User::create([
             'name' => $request->name,
-            'email' => $request->email,
+            'email' => null, // Email no longer required
             'mobile' => $request->mobile,
             'password' => \Illuminate\Support\Facades\Hash::make($request->password),
-            'address' => $request->address,
-            'state' => $request->state,
-            'city' => $request->city,
-            'pincode' => $request->pincode,
-            'username' => $username,
+            'address' => null,
+            'state' => null,
+            'city' => null,
+            'pincode' => null,
             'referral_id' => $referralId,
             'sponsor_id' => $sponsorValue,
             'sponsor_referral_id' => $sponsorReferralId,
@@ -111,15 +103,14 @@ class FrontendAuthController extends Controller
         \Illuminate\Support\Facades\Log::info("Reg: Total took " . ($step5 - $step1) . "s");
 
 
-        // Redirect to success page with Sponsor ID in URL
-        $successUrl = route('auth.success');
-        
+        // Redirect to dashboard directly after registration
+        $dashboardUrl = route('dashboard');
+
         return response()->json([
             'success' => true,
-            'redirect_url' => $successUrl,
-            'sponsor_id' => $username,
+            'redirect_url' => $dashboardUrl,
+            'sponsor_id' => $referralId,
             'referral_id' => $referralId,
-            'user_id' => $username,
             'user_name' => $user->name,
             'user' => $user,
         ]);
@@ -170,21 +161,12 @@ class FrontendAuthController extends Controller
     public function login(Request $request)
     {
         $request->validate([
-            'username' => 'required|string',
+            'mobile' => 'required|digits:10',
             'password' => 'required|string',
         ]);
 
-        $identifier = $request->username;
-        $loginField = 'username'; // Default to Sponsor ID
-
-        if (filter_var($identifier, FILTER_VALIDATE_EMAIL)) {
-            $loginField = 'email';
-        } elseif (is_numeric($identifier) && strlen($identifier) === 10) {
-            $loginField = 'mobile';
-        }
-        
         $credentials = [
-            $loginField => $identifier,
+            'mobile' => $request->mobile,
             'password' => $request->password,
             'is_active' => true
         ];
@@ -195,8 +177,8 @@ class FrontendAuthController extends Controller
         }
 
         return back()->withErrors([
-            'username' => 'Invalid credentials or inactive account.',
-        ])->onlyInput('username');
+            'mobile' => 'Invalid mobile number or password, or account is inactive.',
+        ])->onlyInput('mobile');
     }
     
     public function showForgot()

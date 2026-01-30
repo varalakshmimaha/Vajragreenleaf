@@ -24,8 +24,15 @@ class AdminUserController extends Controller
     {
         // Increase execution time for large datasets
         set_time_limit(120);
-        
-        $query = User::query();
+
+        // Only show admin users (not regular 'user' role)
+        $query = User::where(function ($q) {
+            $q->where('role', 'admin')
+              ->orWhere('role', 'super-admin')
+              ->orWhereHas('roles', function ($rq) {
+                  $rq->whereIn('slug', ['admin', 'super-admin']);
+              });
+        });
 
         if ($request->filled('search')) {
             $query->where(function ($q) use ($request) {
@@ -45,7 +52,7 @@ class AdminUserController extends Controller
         // Eager load relationships to avoid N+1 queries
         // Only select necessary columns for better performance
         $users = $query
-            ->with(['sponsorByReferralId:id,name,referral_id'])
+            ->with(['sponsorByReferralId:id,name,referral_id', 'roles'])
             ->select('id', 'name', 'email', 'username', 'referral_id', 'sponsor_id', 'sponsor_referral_id', 'role', 'is_active', 'last_login_at', 'created_at', 'avatar')
             ->orderBy('created_at', 'desc')
             ->paginate(20);
@@ -116,7 +123,7 @@ class AdminUserController extends Controller
             'email' => 'required|email|unique:users,email',
             'password' => ['required', 'confirmed', Password::min(8)],
             'phone' => 'nullable|string|max:20',
-            'avatar' => 'nullable|image|mimes:jpeg,png,jpg,gif,webp|max:2048',
+            'avatar' => 'nullable|image|max:20480',
             'is_active' => 'boolean',
             'roles' => 'array',
             'roles.*' => 'exists:roles,id',
@@ -162,7 +169,7 @@ class AdminUserController extends Controller
             'email' => 'required|email|unique:users,email,' . $user->id,
             'password' => ['nullable', 'confirmed', Password::min(8)],
             'phone' => 'nullable|string|max:20',
-            'avatar' => 'nullable|image|mimes:jpeg,png,jpg,gif,webp|max:2048',
+            'avatar' => 'nullable|image|max:20480',
             'is_active' => 'boolean',
             'roles' => 'array',
             'roles.*' => 'exists:roles,id',
@@ -259,7 +266,7 @@ class AdminUserController extends Controller
             'name' => 'required|string|max:255',
             'email' => 'required|email|unique:users,email,' . $user->id,
             'phone' => 'nullable|string|max:20',
-            'avatar' => 'nullable|image|mimes:jpeg,png,jpg,gif,webp|max:2048',
+            'avatar' => 'nullable|image|max:20480',
             'current_password' => 'nullable|required_with:password',
             'password' => ['nullable', 'confirmed', Password::min(8)],
         ]);

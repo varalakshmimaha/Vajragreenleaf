@@ -32,11 +32,15 @@ class PageController extends Controller
         $data = $request->validate([
             'title' => 'required|string|max:255',
             'slug' => 'nullable|string|max:255|unique:pages',
+            'content' => 'nullable|string',
+            'banner_image' => 'nullable|image|max:20480',
+            'banner_title' => 'nullable|string|max:255',
+            'banner_subtitle' => 'nullable|string|max:255',
             'layout' => 'in:default,full-width,sidebar',
             'meta_title' => 'nullable|string|max:255',
             'meta_description' => 'nullable|string|max:500',
             'meta_keywords' => 'nullable|string|max:255',
-            'og_image' => 'nullable|image|mimes:jpg,jpeg,png|max:2048',
+            'og_image' => 'nullable|image|max:20480',
             'is_active' => 'boolean',
             'is_homepage' => 'boolean',
         ]);
@@ -51,6 +55,10 @@ class PageController extends Controller
 
         if ($request->hasFile('og_image')) {
             $data['og_image'] = $this->fileUploadService->upload($request->file('og_image'), 'pages');
+        }
+
+        if ($request->hasFile('banner_image')) {
+            $data['banner_image'] = $this->fileUploadService->upload($request->file('banner_image'), 'pages');
         }
 
         $data['is_active'] = $request->boolean('is_active');
@@ -71,7 +79,7 @@ class PageController extends Controller
 
     public function builder(Page $page)
     {
-        $page->load('sections.sectionType');
+        $page->load('pageSections.sectionType');
         $sectionTypes = SectionType::active()->get();
         return view('admin.pages.builder', compact('page', 'sectionTypes'));
     }
@@ -81,11 +89,15 @@ class PageController extends Controller
         $data = $request->validate([
             'title' => 'required|string|max:255',
             'slug' => 'nullable|string|max:255|unique:pages,slug,' . $page->id,
+            'content' => 'nullable|string',
+            'banner_image' => 'nullable|image|max:20480',
+            'banner_title' => 'nullable|string|max:255',
+            'banner_subtitle' => 'nullable|string|max:255',
             'layout' => 'in:default,full-width,sidebar',
             'meta_title' => 'nullable|string|max:255',
             'meta_description' => 'nullable|string|max:500',
             'meta_keywords' => 'nullable|string|max:255',
-            'og_image' => 'nullable|image|mimes:jpg,jpeg,png|max:2048',
+            'og_image' => 'nullable|image|max:20480',
             'is_active' => 'boolean',
             'is_homepage' => 'boolean',
         ]);
@@ -97,6 +109,11 @@ class PageController extends Controller
         if ($request->hasFile('og_image')) {
             $this->fileUploadService->delete($page->og_image);
             $data['og_image'] = $this->fileUploadService->upload($request->file('og_image'), 'pages');
+        }
+
+        if ($request->hasFile('banner_image')) {
+            $this->fileUploadService->delete($page->banner_image);
+            $data['banner_image'] = $this->fileUploadService->upload($request->file('banner_image'), 'pages');
         }
 
         $data['is_active'] = $request->boolean('is_active');
@@ -111,6 +128,9 @@ class PageController extends Controller
     {
         if ($page->og_image) {
             $this->fileUploadService->delete($page->og_image);
+        }
+        if ($page->banner_image) {
+            $this->fileUploadService->delete($page->banner_image);
         }
         $page->delete();
         return redirect()->route('admin.pages.index')
@@ -136,12 +156,47 @@ class PageController extends Controller
     {
         $data = $request->validate([
             'settings' => 'nullable|array',
+            'settings.image' => 'nullable|image|max:20480',
             'order' => 'nullable|integer',
         ]);
 
         if ($request->has('order')) {
             $data['order'] = $request->order;
         }
+
+        // Handle image upload for about section
+        $settings = $request->input('settings', []);
+        if ($request->hasFile('settings.image')) {
+            // Delete old image if exists
+            $oldImage = $section->settings['image'] ?? null;
+            if ($oldImage) {
+                $this->fileUploadService->delete($oldImage);
+            }
+            $settings['image'] = $this->fileUploadService->upload($request->file('settings.image'), 'sections/about');
+        } elseif (isset($section->settings['image']) && !$request->has('settings.remove_image')) {
+            // Keep existing image if not uploading new one and not removing
+            $settings['image'] = $section->settings['image'];
+        }
+
+        // Handle remove image checkbox
+        if ($request->has('settings.remove_image') && $request->input('settings.remove_image')) {
+            $oldImage = $section->settings['image'] ?? null;
+            if ($oldImage) {
+                $this->fileUploadService->delete($oldImage);
+            }
+            unset($settings['image']);
+        }
+
+        // Handle show_button checkbox (unchecked = not sent)
+        $settings['show_button'] = $request->has('settings.show_button') ? true : false;
+
+        // Handle features (convert comma-separated string to array)
+        if (isset($settings['features']) && is_string($settings['features'])) {
+            $features = array_map('trim', explode(',', $settings['features']));
+            $settings['features'] = array_filter($features); // Remove empty values
+        }
+
+        $data['settings'] = $settings;
 
         $section->update($data);
 
