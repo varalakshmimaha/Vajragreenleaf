@@ -210,7 +210,7 @@
 
     async function loadNetworkTree() {
         try {
-            const response = await fetch(`/admin/customers/${targetCustomerId}/referral-tree?maxLevel=5`);
+            const response = await fetch(`/admin/customers/${targetCustomerId}/referral-tree?maxLevel=20`);
             const data = await response.json();
             renderNetwork(data);
         } catch (err) {
@@ -245,12 +245,23 @@
         setTimeout(resetZoomState, 150);
     }
 
-    function generateTreeLevels(nodes, currentDepth = 1, maxDepth = 2) {
+    function generateTreeLevels(nodes, currentDepth = 1, maxDepth = 3) {
         if (!nodes || nodes.length === 0) return '';
+
         let html = '<ul>';
         nodes.forEach((node) => {
             const hasChildren = node.children && node.children.length > 0;
             const shouldShowChildren = currentDepth < maxDepth;
+            const shouldShowLoadMore = currentDepth === maxDepth && hasChildren;
+
+            const buttonId = `load-btn-${node.referralID}-${currentDepth}`;
+
+            if (shouldShowLoadMore) {
+                const childrenKey = `children_${node.referralID}_${currentDepth}`;
+                window.treeChildrenData = window.treeChildrenData || {};
+                window.treeChildrenData[childrenKey] = node.children;
+            }
+
             html += `
                 <li>
                     <div class="node-card">
@@ -259,11 +270,65 @@
                         <span class="level-badge">L${node.level}</span>
                     </div>
                     ${shouldShowChildren ? generateTreeLevels(node.children, currentDepth + 1, maxDepth) : ''}
+                    ${shouldShowLoadMore ? `
+                        <div class="load-more-container" style="margin-top: 15px; text-align: center;">
+                            <button id="${buttonId}"
+                                    onclick="event.stopPropagation(); loadMoreLevels('${buttonId}', '${node.referralID}', ${currentDepth + 1})"
+                                    class="load-more-btn"
+                                    style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 10px 24px; border-radius: 20px; border: none; cursor: pointer; font-weight: 600; font-size: 13px; box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4); transition: all 0.3s ease; text-transform: none;">
+                                <i class="fas fa-chevron-down" style="margin-right: 8px;"></i>
+                                Load More
+                            </button>
+                        </div>
+                    ` : ''}
                 </li>
             `;
         });
         html += '</ul>';
         return html;
+    }
+
+    function loadMoreLevels(buttonId, referralId, currentDepth) {
+        const childrenKey = `children_${referralId}_${currentDepth - 1}`;
+        const children = window.treeChildrenData?.[childrenKey];
+
+        if (!children) {
+            console.error('Children data not found for', childrenKey);
+            return;
+        }
+
+        const clickedButton = document.getElementById(buttonId);
+        if (!clickedButton) {
+            console.error('Button not found:', buttonId);
+            return;
+        }
+
+        const loadMoreContainer = clickedButton.closest('.load-more-container');
+        const parentLi = loadMoreContainer.closest('li');
+
+        clickedButton.innerHTML = '<i class="fas fa-spinner fa-spin" style="margin-right: 8px;"></i>Loading...';
+        clickedButton.disabled = true;
+
+        setTimeout(() => {
+            const newLevelsHtml = generateTreeLevels(children, currentDepth, currentDepth);
+            loadMoreContainer.insertAdjacentHTML('beforebegin', newLevelsHtml);
+
+            loadMoreContainer.style.transition = 'opacity 0.3s ease';
+            loadMoreContainer.style.opacity = '0';
+            setTimeout(() => loadMoreContainer.remove(), 300);
+
+            const newUl = parentLi.querySelector('ul:last-of-type');
+            if (newUl) {
+                newUl.style.opacity = '0';
+                newUl.style.transform = 'translateY(-10px)';
+                newUl.style.transition = 'all 0.4s ease';
+
+                setTimeout(() => {
+                    newUl.style.opacity = '1';
+                    newUl.style.transform = 'translateY(0)';
+                }, 50);
+            }
+        }, 300);
     }
 
     function setupInteraction() {
